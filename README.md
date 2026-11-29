@@ -1,55 +1,47 @@
-# Handy-Helfer (Android-App für Senioren)
+# Handy-Helfer
 
-Eine komplett werbe-, konto- und internetfreie Schritt-für-Schritt-Spickzettel-App für Android (optimiert für Google Pixel).
+Eine kostenlose, komplett offline funktionierende Android-App für Senioren – als persönlicher Schritt-für-Schritt-Spickzettel direkt auf dem Smartphone.
+
+Keine Werbung, kein Konto, keine Cloud und **keine Internet-Berechtigung**.
+
+---
+
+## Download & Installation
+
+Die fertige App steht unter **[Releases](../../releases/latest)** zum direkten Download bereit:
+
+1. Auf dem Android-Handy die Datei **`HandyHelfer.apk`** unter *Releases* herunterladen.
+2. Die heruntergeladene Datei antippen und einmalig **„Aus dieser Quelle installieren“** erlauben.
+3. App installieren und öffnen *(benötigt Android 8.0 oder neuer)*.
+
+---
 
 ## Funktionen
-- **Oma-Ansicht:** Große, kontrastreiche Themen-Kacheln, genau ein Schritt pro Bildschirm, Offline-Vorlesefunktion (Android TTS), Sicherheitsabstand zur Pixel-Gestenleiste und optionaler Anruf-Button.
-- **Versteckter Bearbeitungsmodus:** Das blasse `+` oben rechts **1,5 Sekunden gedrückt halten** (reagiert bewusst nicht auf kurzes Antippen).
-  - Neue Anleitungen, Symbole, Farben und Schritte direkt auf dem Handy anlegen.
-  - Screenshots über den Android Photo Picker auswählen und **per Finger einen roten Markierungskreis (optional mit Pfeil)** direkt auf die richtige Stelle setzen.
-  - Hilfe-Telefonnummer, Schriftgröße, Vorlesetempo und **ZIP-Backup (Export/Import)** verwalten.
-- **100 % Offline & ohne Berechtigungen:** Kein Internetzugriff, keine Werbung, keine Cloud.
+
+### Für Senioren (Standard-Ansicht)
+* **Klare Themen-Kacheln:** Große, kontrastreiche Kacheln mit eindeutigen Symbolen und Alltagssprache – ohne verschachtelte Menüs.
+* **Ein Schritt pro Bildschirm:** Jeder Bildschirm zeigt genau einen kurzen Satz und optional einen echten Screenshot mit rotem Markierungskreis.
+* **Große Daumen-Navigation:** Feste **Zurück**- und **Weiter**-Buttons mit ausreichend Abstand zur Android-Gestenleiste.
+* **Offline-Vorlesefunktion:** Liest den aktuellen Schritt per Knopfdruck deutlich und auf Wunsch verlangsamt vor (Android-Sprachausgabe).
+* **Direkter Hilfe-Button:** Optionaler großer grüner Anruf-Button auf der Startseite und am Ende jeder Anleitung (öffnet direkt die Telefon-App mit hinterlegter Nummer).
+* **6 Start-Anleitungen vorinstalliert:** *Foto schicken, Lautstärke & Ton, Videoanruf, WLAN prüfen, Sprachnachricht* und *Handy neu starten* (alle frei anpass- oder löschbar).
+
+### Für Angehörige (Versteckter Bearbeitungsmodus)
+Oben rechts auf der Startseite befindet sich ein unauffälliges **`+`-Symbol**. Es reagiert bewusst **nicht** auf kurzes Antippen, sondern öffnet den Bearbeitungsmodus erst nach **1,5 Sekunden Gedrückthalten**.
+
+* **Direkt auf dem Handy pflegen:** Neue Anleitungen, Schritte, Farben und Symbole jederzeit ohne PC anlegen, umsortieren oder löschen.
+* **Screenshots markieren:** Bilder über den Android Photo Picker auswählen und per Finger direkt einen **roten Kreis (optional mit Pfeil)** auf die richtige Stelle setzen.
+* **Optionen:** Hilfe-Name & Telefonnummer hinterlegen, extra große Schrift aktivieren und Vorlesetempo anpassen.
+* **ZIP-Backup:** Alle Anleitungen, Screenshots und Einstellungen als eine ZIP-Datei exportieren und bei einem Handywechsel wieder importieren.
 
 ---
 
-## Auf GitHub einrichten & APK automatisch bauen
+## Datenschutz
 
-### 1. Repository anlegen & Dateien hochladen
-1. Auf GitHub ein neues **öffentliches** Repository erstellen (z. B. `handy-helfer`).
-2. Alle Dateien aus diesem Paket in das Repository hochladen (wichtig: inklusive des Ordners `.github/workflows/build-apk.yml`).
-
-### 2. Einmalige Signatur einrichten (für saubere Updates)
-Ohne die folgenden 4 Secrets baut GitHub automatisch eine installierbare Debug-APK. Mit diesen 4 Secrets wird automatisch eine sauber signierte **Release-APK** gebaut, über die du künftige Updates einfach drüberinstallieren kannst.
-
-**A) Signatur-Schlüssel einmalig am Windows-PC erstellen (PowerShell):**
-Falls `keytool` noch nicht installiert ist, zuerst einmalig `winget install EclipseAdoptium.Temurin.17.JDK` ausführen und PowerShell neu öffnen. Dann:
-
-```powershell
-keytool -genkey -v -keystore handyhelfer.jks -alias handyhelfer -keyalg RSA -keysize 2048 -validity 10000
-```
-*(Passwort gut merken und die Datei `handyhelfer.jks` sicher lokal aufbewahren – **niemals** ins öffentliche Repo hochladen!)*
-
-**B) Datei für GitHub in die Zwischenablage kopieren (PowerShell):**
-```powershell
-[Convert]::ToBase64String([IO.File]::ReadAllBytes("handyhelfer.jks")) | Set-Clipboard
-```
-
-**C) Die 4 Secrets auf GitHub eintragen:**
-Im Repository unter **Settings → Secrets and variables → Actions → New repository secret**:
-
-| Secret-Name | Wert |
-| :--- | :--- |
-| `KEYSTORE_BASE64` | Inhalt aus der Zwischenablage einfügen |
-| `KEYSTORE_PASSWORD` | Dein vergebenes Keystore-Passwort |
-| `KEY_ALIAS` | `handyhelfer` |
-| `KEY_PASSWORD` | Dein vergebenes Key-Passwort (meist identisch) |
-
-### 3. APK bauen & auf dem Pixel installieren
-1. Im Tab **Actions** auf **„Android APK bauen“ → Run workflow** klicken (oder passiert automatisch bei jedem Push).
-2. Nach ca. 2 Minuten erscheint die fertige Datei auf der rechten Seite unter **Releases** (`HandyHelfer.apk`).
-3. Diesen Release-Link direkt im Browser auf dem Google Pixel öffnen, `HandyHelfer.apk` herunterladen, einmalig *„Aus dieser Quelle installieren“* erlauben und installieren.
+Die App speichert alle Texte, Bilder und Einstellungen ausschließlich lokal im privaten App-Speicher des Geräts. Sie fordert **keinen Internetzugriff** und **keine breiten Speicher- oder Telefon-Berechtigungen** an.
 
 ---
 
-## App-Namen ändern
-In `app/src/main/res/values/strings.xml` einfach `Handy-Helfer` durch deinen Wunschnamen ersetzen.
+## Selbst bauen (optional)
+
+Das Projekt basiert auf **Kotlin** und **Jetpack Compose** (Gradle 8.9, JDK 17) und enthält einen fertigen GitHub-Actions-Workflow (`.github/workflows/build-apk.yml`), der bei jedem Push automatisch eine APK unter *Releases* erstellt.
