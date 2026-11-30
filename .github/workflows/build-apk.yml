@@ -3,6 +3,11 @@ name: Android APK bauen
 on:
   push:
     branches: [ main, master ]
+    paths-ignore:
+      - 'README.md'
+      - '**/*.md'
+      - '.gitignore'
+      - 'LICENSE'
   workflow_dispatch:
 
 permissions:
@@ -26,6 +31,15 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.9
+
+      - name: Versionsnummer ermitteln
+        id: version
+        run: |
+          BASE_VERSION=$(grep -Eo 'versionName[[:space:]]*=[[:space:]]*"[0-9]+\.[0-9]+' app/build.gradle.kts | grep -Eo '[0-9]+\.[0-9]+' | head -n 1 || true)
+          BASE_VERSION="${BASE_VERSION:-1.1}"
+          TAG="v${BASE_VERSION}.${{ github.run_number }}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Erkannte Release-Version: ${TAG}"
 
       - name: Signatur-Keystore vorbereiten (falls Secrets hinterlegt)
         id: signing
@@ -62,26 +76,27 @@ jobs:
       - name: APK als Build-Artefakt speichern
         uses: actions/upload-artifact@v4
         with:
-          name: HandyHelfer-APK
+          name: HandyHelfer-${{ steps.version.outputs.tag }}
           path: HandyHelfer.apk
 
-      - name: APK unter GitHub Releases veröffentlichen
+      - name: Eigenen Release unter GitHub Releases anlegen
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           IS_SIGNED: ${{ steps.signing.outputs.signed }}
+          VERSION_TAG: ${{ steps.version.outputs.tag }}
         run: |
           if [ "$IS_SIGNED" = "true" ]; then
-            NOTES="Signierte Release-APK (Build #${{ github.run_number }}). Direkt auf dem Android-Handy herunterladen und installieren – spätere Updates lassen sich einfach drüberinstallieren."
+            NOTES="Signierte Release-APK (${VERSION_TAG}, Build #${{ github.run_number }}). Direkt auf dem Android-Handy herunterladen und installieren – spätere Updates lassen sich einfach drüberinstallieren."
           else
-            NOTES="Debug-APK ohne eigenen Signaturschlüssel (Build #${{ github.run_number }}). Direkt installierbar; für spätere nahtlose Updates Keystore-Secrets laut README ergänzen."
+            NOTES="Debug-APK ohne eigenen Signaturschlüssel (${VERSION_TAG}, Build #${{ github.run_number }}). Direkt installierbar; für spätere nahtlose Updates Keystore-Secrets ergänzen."
           fi
 
-          if gh release view latest >/dev/null 2>&1; then
-            gh release upload latest HandyHelfer.apk --clobber
-            gh release edit latest --notes "$NOTES"
+          if gh release view "$VERSION_TAG" >/dev/null 2>&1; then
+            gh release upload "$VERSION_TAG" HandyHelfer.apk --clobber
+            gh release edit "$VERSION_TAG" --notes "$NOTES" --latest
           else
-            gh release create latest HandyHelfer.apk \
-              --title "Handy-Helfer – Aktuelle APK" \
+            gh release create "$VERSION_TAG" HandyHelfer.apk \
+              --title "Handy-Helfer ${VERSION_TAG}" \
               --notes "$NOTES" \
               --latest
           fi
