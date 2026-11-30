@@ -94,4 +94,22 @@ object ImageUtils {
             null
         }
     }
+
+    fun loadThumbnail(file: File?, maxSize: Int = 180): Bitmap? {
+        if (file == null || !file.exists()) return null
+        return try {
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, opts)
+            var sample = 1
+            while ((opts.outWidth / sample) > maxSize * 2 || (opts.outHeight / sample) > maxSize * 2) {
+                sample *= 2
+            }
+            BitmapFactory.decodeFile(
+                file.absolutePath,
+                BitmapFactory.Options().apply { inSampleSize = sample }
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
 }

@@ -1,5 +1,6 @@
 package de.handyhelfer.app.ui.screens
 
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -48,6 +49,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -55,9 +58,13 @@ import androidx.compose.ui.unit.sp
 import de.handyhelfer.app.model.AppSettings
 import de.handyhelfer.app.model.Guide
 import de.handyhelfer.app.ui.components.AnnotatedScreenshot
+import de.handyhelfer.app.ui.components.TapGuard
+import de.handyhelfer.app.ui.components.findActivity
+import de.handyhelfer.app.ui.components.performButtonHaptic
 import de.handyhelfer.app.ui.theme.AppColors
 import de.handyhelfer.app.ui.theme.iconForKey
 import de.handyhelfer.app.ui.theme.paletteForKey
+import kotlinx.coroutines.delay
 import java.io.File
 
 @Composable
@@ -66,11 +73,15 @@ fun GuideViewerScreen(
     settings: AppSettings,
     isSpeaking: Boolean,
     resolveImage: (String?) -> File?,
-    onSpeak: (String) -> Unit,
+    onSpeak: (String, Boolean) -> Unit,
     onStopSpeaking: () -> Unit,
     onCallHelper: () -> Unit,
     onClose: () -> Unit
 ) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    val navTapGuard = remember { TapGuard(450L) }
+
     var stepIndex by remember(guide.id) { mutableIntStateOf(0) }
     val totalSteps = guide.steps.size.coerceAtLeast(1)
     val currentStep = guide.steps.getOrNull(stepIndex)
@@ -79,9 +90,24 @@ fun GuideViewerScreen(
     val textScale = if (settings.extraLargeText) 1.16f else 1.0f
     val palette = paletteForKey(guide.colorKey)
 
-    // Beim Schrittwechsel oder Schließen laufende Sprachausgabe stoppen
-    LaunchedEffect(stepIndex) {
+    // Bildschirm während einer Anleitung wach halten (optional in den Einstellungen)
+    DisposableEffect(settings.keepScreenOn) {
+        val window = context.findActivity()?.window
+        if (settings.keepScreenOn) {
+            window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    // Bei Schrittwechsel laufende Sprachausgabe stoppen und optional automatisch vorlesen
+    LaunchedEffect(guide.id, stepIndex, settings.autoReadSteps) {
         onStopSpeaking()
+        if (settings.autoReadSteps && currentStep != null && currentStep.text.isNotBlank()) {
+            delay(260L)
+            onSpeak(currentStep.text, true)
+        }
     }
     DisposableEffect(Unit) {
         onDispose { onStopSpeaking() }
@@ -111,7 +137,11 @@ fun GuideViewerScreen(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             OutlinedButton(
-                onClick = onClose,
+                onClick = {
+                    if (!navTapGuard.allow(settings.doubleTapProtection)) return@OutlinedButton
+                    performButtonHaptic(view, settings.hapticFeedbackEnabled)
+                    onClose()
+                },
                 modifier = Modifier.height(50.dp),
                 shape = RoundedCornerShape(14.dp),
                 border = BorderStroke(1.5.dp, AppColors.Border)
@@ -162,7 +192,7 @@ fun GuideViewerScreen(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Mittlerer Inhaltsbereich: Bild + 1 großer klarer Text + Vorlese-Knopf
+        // Mittlerer Inhaltsbereich: Bild + 1 großer klarer Text + optionaler Vorlese-Knopf
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -184,11 +214,12 @@ fun GuideViewerScreen(
                     AnnotatedScreenshot(
                         imageFile = imgFile,
                         marker = currentStep.marker,
+                        cropTop = currentStep.cropTop,
+                        cropBottom = currentStep.cropBottom,
                         maxHeight = 360.dp
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                 } else {
-                    // Großes, freundliches Symbol als visuelle Stütze wenn noch kein Screenshot hinterlegt ist
                     Box(
                         modifier = Modifier
                             .size(84.dp)
@@ -225,29 +256,30 @@ fun GuideViewerScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
-
-                // Vorlesen-Knopf (Offline Android TTS)
-                FilledTonalButton(
-                    onClick = {
-                        if (isSpeaking) onStopSpeaking() else onSpeak(currentStep.text)
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(54.dp),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Icon(
-                        imageVector = if (isSpeaking) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.VolumeUp,
-                        contentDescription = null,
-                        modifier = Modifier.size(26.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = if (isSpeaking) "Vorlesen stoppen" else "Vorlesen lassen",
-                        fontSize = (19 * textScale).sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                if (settings.showReadButton) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    FilledTonalButton(
+                        onClick = {
+                            performButtonHaptic(view, settings.hapticFeedbackEnabled)
+                            if (isSpeaking) onStopSpeaking() else onSpeak(currentStep.text, false)
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isSpeaking) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.VolumeUp,
+                            contentDescription = null,
+                            modifier = Modifier.size(26.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = if (isSpeaking) "Vorlesen stoppen" else "Vorlesen lassen",
+                            fontSize = (19 * textScale).sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
 
                 // Auf dem letzten Schritt: optionaler Hilfe-Anruf-Button
@@ -255,7 +287,11 @@ fun GuideViewerScreen(
                     Spacer(modifier = Modifier.height(12.dp))
                     val name = settings.helperName.ifBlank { "Hilfe" }
                     OutlinedButton(
-                        onClick = onCallHelper,
+                        onClick = {
+                            if (!navTapGuard.allow(settings.doubleTapProtection)) return@OutlinedButton
+                            performButtonHaptic(view, settings.hapticFeedbackEnabled)
+                            onCallHelper()
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(54.dp),
@@ -282,13 +318,18 @@ fun GuideViewerScreen(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Feste große Daumen-Navigation unten (mit Sicherheitsabstand zur Pixel-Gestenleiste)
+        // Feste große Daumen-Navigation unten (mit Doppeltipp-Schutz, Haptik & Gesten-Abstand)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             OutlinedButton(
-                onClick = { if (!isFirstStep) stepIndex-- },
+                onClick = {
+                    if (isFirstStep) return@OutlinedButton
+                    if (!navTapGuard.allow(settings.doubleTapProtection)) return@OutlinedButton
+                    performButtonHaptic(view, settings.hapticFeedbackEnabled)
+                    stepIndex--
+                },
                 enabled = !isFirstStep,
                 modifier = Modifier
                     .weight(0.45f)
@@ -314,6 +355,8 @@ fun GuideViewerScreen(
 
             Button(
                 onClick = {
+                    if (!navTapGuard.allow(settings.doubleTapProtection)) return@Button
+                    performButtonHaptic(view, settings.hapticFeedbackEnabled)
                     if (isLastStep) onClose() else stepIndex++
                 },
                 modifier = Modifier

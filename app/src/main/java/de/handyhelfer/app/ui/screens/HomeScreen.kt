@@ -16,25 +16,39 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -42,6 +56,8 @@ import androidx.compose.ui.unit.sp
 import de.handyhelfer.app.model.AppSettings
 import de.handyhelfer.app.model.Guide
 import de.handyhelfer.app.ui.components.HoldToUnlockPlusButton
+import de.handyhelfer.app.ui.components.TapGuard
+import de.handyhelfer.app.ui.components.performButtonHaptic
 import de.handyhelfer.app.ui.theme.AppColors
 import de.handyhelfer.app.ui.theme.iconForKey
 import de.handyhelfer.app.ui.theme.paletteForKey
@@ -54,7 +70,26 @@ fun HomeScreen(
     onCallHelper: () -> Unit,
     onEnterEditMode: () -> Unit
 ) {
+    val view = LocalView.current
+    val tapGuard = remember { TapGuard(450L) }
     val textScale = if (settings.extraLargeText) 1.15f else 1.0f
+    val headerTitle = settings.homeTitle.ifBlank { "Handy-Helfer" }
+
+    var showPinDialog by remember { mutableStateOf(false) }
+    var pinInput by remember { mutableStateOf("") }
+    var pinError by remember { mutableStateOf(false) }
+
+    fun handleSelectGuide(guide: Guide) {
+        if (!tapGuard.allow(settings.doubleTapProtection)) return
+        performButtonHaptic(view, settings.hapticFeedbackEnabled)
+        onSelectGuide(guide)
+    }
+
+    fun handleCallHelper() {
+        if (!tapGuard.allow(settings.doubleTapProtection)) return
+        performButtonHaptic(view, settings.hapticFeedbackEnabled)
+        onCallHelper()
+    }
 
     Column(
         modifier = Modifier
@@ -65,7 +100,7 @@ fun HomeScreen(
             .padding(horizontal = 18.dp)
             .padding(top = 14.dp, bottom = 20.dp)
     ) {
-        // Kopfzeile mit Titel und unauffälligem "+" (1,5 Sek. gedrückt halten)
+        // Kopfzeile mit eigenem Titel und unauffälligem "+" (gedrückt halten)
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -73,10 +108,12 @@ fun HomeScreen(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Handy-Helfer",
+                    text = headerTitle,
                     fontSize = (28 * textScale).sp,
                     fontWeight = FontWeight.Bold,
-                    color = AppColors.TextPrimary
+                    color = AppColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = "Tippe auf ein Thema:",
@@ -84,7 +121,18 @@ fun HomeScreen(
                     color = AppColors.TextSecondary
                 )
             }
-            HoldToUnlockPlusButton(onUnlocked = onEnterEditMode)
+            HoldToUnlockPlusButton(
+                holdDurationMs = (settings.unlockHoldSeconds * 1000L).toLong(),
+                onUnlocked = {
+                    if (settings.editPin.isBlank()) {
+                        onEnterEditMode()
+                    } else {
+                        pinInput = ""
+                        pinError = false
+                        showPinDialog = true
+                    }
+                }
+            )
         }
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -103,6 +151,20 @@ fun HomeScreen(
                     textAlign = TextAlign.Center
                 )
             }
+        } else if (settings.singleColumnHome) {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(bottom = 12.dp)
+            ) {
+                items(guides, key = { it.id }) { guide ->
+                    GuideRowTile(
+                        guide = guide,
+                        textScale = textScale,
+                        onClick = { handleSelectGuide(guide) }
+                    )
+                }
+            }
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
@@ -112,10 +174,10 @@ fun HomeScreen(
                 contentPadding = PaddingValues(bottom = 12.dp)
             ) {
                 items(guides, key = { it.id }) { guide ->
-                    GuideTile(
+                    GuideGridTile(
                         guide = guide,
                         textScale = textScale,
-                        onClick = { onSelectGuide(guide) }
+                        onClick = { handleSelectGuide(guide) }
                     )
                 }
             }
@@ -130,7 +192,7 @@ fun HomeScreen(
                 "Hilfe anrufen"
             }
             Button(
-                onClick = onCallHelper,
+                onClick = ::handleCallHelper,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(68.dp),
@@ -156,10 +218,63 @@ fun HomeScreen(
             }
         }
     }
+
+    if (showPinDialog) {
+        AlertDialog(
+            onDismissRequest = { showPinDialog = false },
+            title = { Text("Bearbeitungsmodus – PIN") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = pinInput,
+                        onValueChange = { raw ->
+                            val clean = raw.filter { it.isDigit() }.take(4)
+                            pinInput = clean
+                            pinError = false
+                            if (clean == settings.editPin) {
+                                showPinDialog = false
+                                onEnterEditMode()
+                            }
+                        },
+                        label = { Text("PIN eingeben") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        isError = pinError,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (pinError) {
+                        Text(
+                            text = "PIN stimmt nicht.",
+                            color = AppColors.MarkerRed,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (pinInput == settings.editPin) {
+                        showPinDialog = false
+                        onEnterEditMode()
+                    } else {
+                        pinError = true
+                    }
+                }) {
+                    Text("Öffnen", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPinDialog = false }) {
+                    Text("Abbrechen")
+                }
+            }
+        )
+    }
 }
 
 @Composable
-private fun GuideTile(
+private fun GuideGridTile(
     guide: Guide,
     textScale: Float,
     onClick: () -> Unit
@@ -208,6 +323,66 @@ private fun GuideTile(
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun GuideRowTile(
+    guide: Guide,
+    textScale: Float,
+    onClick: () -> Unit
+) {
+    val palette = paletteForKey(guide.colorKey)
+    val icon = iconForKey(guide.iconKey)
+
+    Card(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(92.dp),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = AppColors.Surface),
+        border = BorderStroke(2.dp, palette.accent.copy(alpha = 0.35f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(58.dp)
+                    .clip(CircleShape)
+                    .background(palette.tintBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = palette.accent,
+                    modifier = Modifier.size(34.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(16.dp))
+            Text(
+                text = guide.title,
+                fontSize = (21 * textScale).sp,
+                lineHeight = (26 * textScale).sp,
+                fontWeight = FontWeight.Bold,
+                color = AppColors.TextPrimary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = palette.accent,
+                modifier = Modifier.size(32.dp)
             )
         }
     }

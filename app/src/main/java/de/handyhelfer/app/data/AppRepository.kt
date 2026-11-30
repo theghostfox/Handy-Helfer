@@ -158,12 +158,16 @@ class AppRepository(private val context: Context) {
                         if (step.imageFileName != null) {
                             put("imageFileName", step.imageFileName)
                         }
+                        put("cropTop", step.cropTop.toDouble())
+                        put("cropBottom", step.cropBottom.toDouble())
                         step.marker?.let { m ->
                             put("marker", JSONObject().apply {
                                 put("x", m.x.toDouble())
                                 put("y", m.y.toDouble())
                                 put("radius", m.radius.toDouble())
                                 put("style", m.style.name)
+                                put("endX", m.endX.toDouble())
+                                put("endY", m.endY.toDouble())
                             })
                         }
                     }
@@ -190,22 +194,30 @@ class AppRepository(private val context: Context) {
                     val styleName = it.optString("style", MarkerStyle.CIRCLE.name)
                     val style = runCatching { MarkerStyle.valueOf(styleName) }
                         .getOrDefault(MarkerStyle.CIRCLE)
+                    val mx = it.optDouble("x", 0.5).toFloat().coerceIn(0.02f, 0.98f)
+                    val my = it.optDouble("y", 0.5).toFloat().coerceIn(0.02f, 0.98f)
                     HighlightMarker(
-                        x = it.optDouble("x", 0.5).toFloat(),
-                        y = it.optDouble("y", 0.5).toFloat(),
-                        radius = it.optDouble("radius", 0.09).toFloat(),
-                        style = style
+                        x = mx,
+                        y = my,
+                        radius = it.optDouble("radius", 0.09).toFloat().coerceIn(0.04f, 0.25f),
+                        style = style,
+                        endX = it.optDouble("endX", mx.toDouble()).toFloat().coerceIn(0.02f, 0.98f),
+                        endY = it.optDouble("endY", (my - 0.22f).coerceIn(0.08f, 0.92f).toDouble()).toFloat().coerceIn(0.02f, 0.98f)
                     )
                 }
                 val imgName = if (s.has("imageFileName") && !s.isNull("imageFileName")) {
                     s.optString("imageFileName").takeIf { it.isNotBlank() }
                 } else null
+                val cropTop = s.optDouble("cropTop", 0.0).toFloat().coerceIn(0f, 0.70f)
+                val cropBottom = s.optDouble("cropBottom", 1.0).toFloat().coerceIn((cropTop + 0.30f).coerceAtMost(1f), 1f)
                 steps.add(
                     GuideStep(
                         id = s.optString("id", UUID.randomUUID().toString()),
                         text = s.optString("text", ""),
                         imageFileName = imgName,
-                        marker = marker
+                        marker = marker,
+                        cropTop = cropTop,
+                        cropBottom = cropBottom
                     )
                 )
             }
@@ -224,20 +236,46 @@ class AppRepository(private val context: Context) {
 
     private fun serializeSettingsJson(settings: AppSettings): String {
         return JSONObject().apply {
+            put("homeTitle", settings.homeTitle)
             put("helperName", settings.helperName)
             put("helperPhone", settings.helperPhone)
             put("extraLargeText", settings.extraLargeText)
-            put("slowSpeech", settings.slowSpeech)
+            put("singleColumnHome", settings.singleColumnHome)
+            put("keepScreenOn", settings.keepScreenOn)
+            put("showReadButton", settings.showReadButton)
+            put("autoReadSteps", settings.autoReadSteps)
+            put("speechRate", settings.speechRate.toDouble())
+            put("doubleTapProtection", settings.doubleTapProtection)
+            put("hapticFeedbackEnabled", settings.hapticFeedbackEnabled)
+            put("unlockHoldSeconds", settings.unlockHoldSeconds.toDouble())
+            put("editPin", settings.editPin)
         }.toString(2)
     }
 
     private fun parseSettingsJson(text: String): AppSettings {
         val obj = JSONObject(text)
+        // Abwärtskompatibel zu v1 (slowSpeech -> speechRate)
+        val defaultRate = if (obj.optBoolean("slowSpeech", true)) 0.80 else 0.92
+        val speechRate = if (obj.has("speechRate")) {
+            obj.optDouble("speechRate", defaultRate).toFloat().coerceIn(0.60f, 1.00f)
+        } else {
+            defaultRate.toFloat()
+        }
+        val rawTitle = obj.optString("homeTitle", "Handy-Helfer").ifBlank { "Handy-Helfer" }
         return AppSettings(
+            homeTitle = rawTitle,
             helperName = obj.optString("helperName", ""),
             helperPhone = obj.optString("helperPhone", ""),
             extraLargeText = obj.optBoolean("extraLargeText", false),
-            slowSpeech = obj.optBoolean("slowSpeech", true)
+            singleColumnHome = obj.optBoolean("singleColumnHome", false),
+            keepScreenOn = obj.optBoolean("keepScreenOn", true),
+            showReadButton = obj.optBoolean("showReadButton", true),
+            autoReadSteps = obj.optBoolean("autoReadSteps", false),
+            speechRate = speechRate,
+            doubleTapProtection = obj.optBoolean("doubleTapProtection", true),
+            hapticFeedbackEnabled = obj.optBoolean("hapticFeedbackEnabled", true),
+            unlockHoldSeconds = obj.optDouble("unlockHoldSeconds", 1.5).toFloat().coerceIn(1.0f, 4.0f),
+            editPin = obj.optString("editPin", "").filter { it.isDigit() }.take(4)
         )
     }
 }

@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,7 +32,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
@@ -41,13 +44,16 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,14 +64,19 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -77,12 +88,18 @@ import de.handyhelfer.app.model.GuideStep
 import de.handyhelfer.app.model.HighlightMarker
 import de.handyhelfer.app.model.MarkerStyle
 import de.handyhelfer.app.ui.components.AnnotatedScreenshot
+import de.handyhelfer.app.ui.components.rememberThumbnailBitmap
 import de.handyhelfer.app.ui.theme.AppColors
 import de.handyhelfer.app.ui.theme.IconOptions
 import de.handyhelfer.app.ui.theme.TilePalettes
 import de.handyhelfer.app.ui.theme.iconForKey
 import de.handyhelfer.app.ui.theme.paletteForKey
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 // ---------------------------------------------------------------------------
 // 1. Übersicht im Bearbeitungsmodus
@@ -108,7 +125,6 @@ fun EditDashboardScreen(
             .background(AppColors.Background)
             .navigationBarsPadding()
     ) {
-        // Dunkler eindeutiger Bearbeitungs-Header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -276,13 +292,15 @@ fun EditDashboardScreen(
 }
 
 // ---------------------------------------------------------------------------
-// 2. Anleitung bearbeiten (Titel, Symbol, Farbe, Schritte)
+// 2. Anleitung bearbeiten (Titel, Symbol, Farbe, Schritte + Multi-Screenshot-Import)
 // ---------------------------------------------------------------------------
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GuideEditorScreen(
     initialGuide: Guide,
+    resolveImage: (String?) -> File?,
+    onImportImage: (Uri) -> String?,
     onSave: (Guide) -> Unit,
     onEditStep: (Guide, Int) -> Unit,
     onCancel: () -> Unit
@@ -291,6 +309,35 @@ fun GuideEditorScreen(
     var iconKey by remember(initialGuide.id) { mutableStateOf(initialGuide.iconKey) }
     var colorKey by remember(initialGuide.id) { mutableStateOf(initialGuide.colorKey) }
     var steps by remember(initialGuide.id, initialGuide.steps) { mutableStateOf(initialGuide.steps) }
+    var isImportingImages by remember { mutableStateOf(false) }
+
+    val scope = rememberCoroutineScope()
+
+    val multiPhotoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 20)
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            scope.launch {
+                isImportingImages = true
+                val newSteps = withContext(Dispatchers.IO) {
+                    uris.mapNotNull { uri ->
+                        val saved = onImportImage(uri)
+                        saved?.let {
+                            GuideStep(
+                                text = "",
+                                imageFileName = it,
+                                marker = null
+                            )
+                        }
+                    }
+                }
+                if (newSteps.isNotEmpty()) {
+                    steps = steps + newSteps
+                }
+                isImportingImages = false
+            }
+        }
+    }
 
     fun currentGuide(): Guide = initialGuide.copy(
         title = title.trim().ifBlank { "Neue Anleitung" },
@@ -415,41 +462,70 @@ fun GuideEditorScreen(
 
             HorizontalDivider()
 
-            // Schritte-Liste
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            // Schritte-Kopfzeile + Multi-Screenshot-Import
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = "Schritte (${steps.size})",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                     color = AppColors.TextPrimary
                 )
-                FilledTonalButton(
-                    onClick = {
-                        val updatedSteps = steps + GuideStep(text = "")
-                        steps = updatedSteps
-                        val updatedGuide = currentGuide().copy(steps = updatedSteps)
-                        onEditStep(updatedGuide, updatedSteps.lastIndex)
-                    }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Schritt +")
+                    FilledTonalButton(
+                        onClick = {
+                            val updatedSteps = steps + GuideStep(text = "")
+                            steps = updatedSteps
+                            val updatedGuide = currentGuide().copy(steps = updatedSteps)
+                            onEditStep(updatedGuide, updatedSteps.lastIndex)
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Schritt +")
+                    }
+
+                    Button(
+                        onClick = {
+                            multiPhotoPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        enabled = !isImportingImages,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        if (isImportingImages) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = Color.White
+                            )
+                        } else {
+                            Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (isImportingImages) "Lädt..." else "Mehrere Bilder")
+                    }
                 }
             }
 
             if (steps.isEmpty()) {
                 Text(
-                    text = "Tippe auf „Schritt +“, um den ersten Schritt mit Text & optionalem Screenshot anzulegen.",
+                    text = "Tipp: Mit „Mehrere Bilder“ kannst du direkt alle Screenshots auf einmal als Schritte anlegen und danach nur noch kurz Text & Markierung ergänzen.",
                     color = AppColors.TextSecondary,
                     fontSize = 14.sp
                 )
             }
 
             steps.forEachIndexed { idx, step ->
+                val thumbFile = resolveImage(step.imageFileName)
+                val thumbBitmap = rememberThumbnailBitmap(thumbFile)
+
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
@@ -462,13 +538,39 @@ fun GuideEditorScreen(
                             .padding(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        if (thumbBitmap != null) {
+                            Image(
+                                bitmap = thumbBitmap.asImageBitmap(),
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .border(1.dp, AppColors.Border, RoundedCornerShape(8.dp))
+                                    .clickable { onEditStep(currentGuide(), idx) }
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                        }
                         Column(
                             modifier = Modifier
                                 .weight(1f)
                                 .clickable { onEditStep(currentGuide(), idx) }
                         ) {
+                            val badge = buildString {
+                                append("Schritt ${idx + 1}")
+                                if (step.imageFileName != null) append(" • Bild")
+                                if (step.marker != null) {
+                                    append(
+                                        when (step.marker.style) {
+                                            MarkerStyle.CIRCLE -> " • Kreis"
+                                            MarkerStyle.CIRCLE_WITH_ARROW -> " • Pfeil"
+                                            MarkerStyle.SWIPE_ARROW -> " • Wischen"
+                                        }
+                                    )
+                                }
+                            }
                             Text(
-                                text = "Schritt ${idx + 1}" + if (step.imageFileName != null) " • mit Bild" else "",
+                                text = badge,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = AppColors.PrimaryBlue
@@ -523,9 +625,10 @@ fun GuideEditorScreen(
 }
 
 // ---------------------------------------------------------------------------
-// 3. Einzelnen Schritt bearbeiten + Screenshot & roten Kreis per Finger setzen
+// 3. Einzelnen Schritt bearbeiten: Screenshot, Ausschnitt (Zoom) & 3 Markierungen
 // ---------------------------------------------------------------------------
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun StepEditorScreen(
     stepNumber: Int,
@@ -538,6 +641,56 @@ fun StepEditorScreen(
     var text by remember(initialStep.id) { mutableStateOf(initialStep.text) }
     var imageFileName by remember(initialStep.id) { mutableStateOf(initialStep.imageFileName) }
     var marker by remember(initialStep.id) { mutableStateOf(initialStep.marker) }
+    var cropTop by remember(initialStep.id) { mutableFloatStateOf(initialStep.cropTop.coerceIn(0f, 0.70f)) }
+    var cropBottom by remember(initialStep.id) {
+        mutableFloatStateOf(initialStep.cropBottom.coerceIn((initialStep.cropTop + 0.30f).coerceAtMost(1f), 1f))
+    }
+
+    fun updateCrop(newTop: Float, newBottom: Float) {
+        val safeTop = newTop.coerceIn(0f, 0.70f)
+        val safeBottom = newBottom.coerceIn((safeTop + 0.30f).coerceAtMost(1f), 1f)
+        cropTop = safeTop
+        cropBottom = safeBottom
+        // Falls eine Markierung außerhalb des neuen Ausschnitts liegt, sanft ins Sichtfeld holen
+        marker?.let { m ->
+            val span = (safeBottom - safeTop).coerceAtLeast(0.30f)
+            val minY = safeTop + 0.08f * span
+            val maxY = safeBottom - 0.08f * span
+            val clampedY = if (m.y < safeTop || m.y > safeBottom) m.y.coerceIn(minY, maxY) else m.y
+            val clampedEndY = if (m.endY < safeTop || m.endY > safeBottom) m.endY.coerceIn(minY, maxY) else m.endY
+            if (clampedY != m.y || clampedEndY != m.endY) {
+                marker = m.copy(y = clampedY, endY = clampedEndY)
+            }
+        }
+    }
+
+    fun switchMarkerStyle(newStyle: MarkerStyle) {
+        val span = (cropBottom - cropTop).coerceAtLeast(0.30f)
+        val midY = cropTop + span * 0.5f
+        val cur = marker
+        marker = if (cur == null) {
+            if (newStyle == MarkerStyle.SWIPE_ARROW) {
+                HighlightMarker(
+                    x = 0.5f,
+                    y = (midY + span * 0.22f).coerceIn(0.08f, 0.92f),
+                    endX = 0.5f,
+                    endY = (midY - span * 0.22f).coerceIn(0.08f, 0.92f),
+                    style = MarkerStyle.SWIPE_ARROW
+                )
+            } else {
+                HighlightMarker(x = 0.5f, y = midY, radius = 0.09f, style = newStyle)
+            }
+        } else if (newStyle == MarkerStyle.SWIPE_ARROW && cur.style != MarkerStyle.SWIPE_ARROW) {
+            val defaultEndY = if (cur.y > midY) {
+                (cur.y - span * 0.32f).coerceAtLeast(cropTop + span * 0.10f)
+            } else {
+                (cur.y + span * 0.32f).coerceAtMost(cropBottom - span * 0.10f)
+            }
+            cur.copy(style = MarkerStyle.SWIPE_ARROW, endX = cur.x, endY = defaultEndY)
+        } else {
+            cur.copy(style = newStyle)
+        }
+    }
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -546,6 +699,8 @@ fun StepEditorScreen(
             val saved = onImportImage(uri)
             if (saved != null) {
                 imageFileName = saved
+                cropTop = 0f
+                cropBottom = 1f
                 if (marker == null) {
                     marker = HighlightMarker(x = 0.5f, y = 0.5f, radius = 0.09f)
                 }
@@ -556,7 +711,9 @@ fun StepEditorScreen(
     fun buildStep(): GuideStep = initialStep.copy(
         text = text.trim(),
         imageFileName = imageFileName,
-        marker = if (imageFileName != null) marker else null
+        marker = if (imageFileName != null) marker else null,
+        cropTop = if (imageFileName != null) cropTop else 0f,
+        cropBottom = if (imageFileName != null) cropBottom else 1f
     )
 
     BackHandler { onSave(buildStep()) }
@@ -636,6 +793,8 @@ fun StepEditorScreen(
                         onClick = {
                             imageFileName = null
                             marker = null
+                            cropTop = 0f
+                            cropBottom = 1f
                         },
                         shape = RoundedCornerShape(12.dp)
                     ) {
@@ -646,69 +805,151 @@ fun StepEditorScreen(
 
             val imgFile = resolveImage(imageFileName)
             if (imgFile != null) {
-                Text(
-                    text = "Auf das Bild tippen oder ziehen, um den roten Kreis genau zu setzen:",
-                    fontSize = 14.sp,
-                    color = AppColors.TextSecondary
-                )
+                val hint = when (marker?.style) {
+                    MarkerStyle.SWIPE_ARROW -> "Wische mit dem Finger auf dem Bild (oder ziehe Startpunkt / Pfeilspitze):"
+                    else -> "Auf das Bild tippen oder ziehen, um die rote Markierung zu setzen:"
+                }
+                Text(text = hint, fontSize = 14.sp, color = AppColors.TextSecondary)
 
                 AnnotatedScreenshot(
                     imageFile = imgFile,
                     marker = marker,
+                    cropTop = cropTop,
+                    cropBottom = cropBottom,
                     maxHeight = 360.dp,
-                    onMarkerMove = { nx, ny ->
-                        val cur = marker ?: HighlightMarker(x = nx, y = ny)
-                        marker = cur.copy(x = nx, y = ny)
-                    }
+                    onMarkerChange = { updated -> marker = updated }
                 )
 
-                if (marker != null) {
-                    val m = marker!!
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(AppColors.Surface)
-                            .border(1.dp, AppColors.Border, RoundedCornerShape(12.dp))
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                // Markierungs-Optionen (Kreis / Kreis+Pfeil / Wisch-Pfeil / Aus)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(AppColors.Surface)
+                        .border(1.dp, AppColors.Border, RoundedCornerShape(12.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Kreisgröße anpassen", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Text("Markierung", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        if (marker != null) {
+                            TextButton(onClick = { marker = null }) {
+                                Text("Entfernen", color = AppColors.MarkerRed)
+                            }
+                        }
+                    }
+
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        FilterChip(
+                            selected = marker?.style == MarkerStyle.CIRCLE,
+                            onClick = { switchMarkerStyle(MarkerStyle.CIRCLE) },
+                            label = { Text("Kreis") }
+                        )
+                        FilterChip(
+                            selected = marker?.style == MarkerStyle.CIRCLE_WITH_ARROW,
+                            onClick = { switchMarkerStyle(MarkerStyle.CIRCLE_WITH_ARROW) },
+                            label = { Text("Kreis + Pfeil") }
+                        )
+                        FilterChip(
+                            selected = marker?.style == MarkerStyle.SWIPE_ARROW,
+                            onClick = { switchMarkerStyle(MarkerStyle.SWIPE_ARROW) },
+                            label = { Text("Wisch-Pfeil") }
+                        )
+                    }
+
+                    val m = marker
+                    if (m != null && m.style != MarkerStyle.SWIPE_ARROW) {
+                        Text("Kreisgröße", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = AppColors.TextSecondary)
                         Slider(
                             value = m.radius,
                             onValueChange = { marker = m.copy(radius = it) },
                             valueRange = 0.04f..0.24f
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = {
-                                    val nextStyle = if (m.style == MarkerStyle.CIRCLE) {
-                                        MarkerStyle.CIRCLE_WITH_ARROW
-                                    } else {
-                                        MarkerStyle.CIRCLE
-                                    }
-                                    marker = m.copy(style = nextStyle)
-                                },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(
-                                    if (m.style == MarkerStyle.CIRCLE) "Pfeil hinzufügen" else "Nur Kreis"
-                                )
-                            }
-                            TextButton(onClick = { marker = null }) {
-                                Text("Kreis weg", color = AppColors.MarkerRed)
-                            }
-                        }
                     }
-                } else {
-                    OutlinedButton(
-                        onClick = { marker = HighlightMarker(x = 0.5f, y = 0.5f) },
-                        modifier = Modifier.fillMaxWidth()
+                }
+
+                // Screenshot-Ausschnitt (Zoom/Crop)
+                val cropSpan = (cropBottom - cropTop).coerceIn(0.30f, 1.0f)
+                val isFull = cropTop <= 0.01f && cropBottom >= 0.99f
+                val isTopPreset = cropTop <= 0.01f && abs(cropBottom - 0.55f) < 0.03f
+                val isMidPreset = abs(cropTop - 0.22f) < 0.03f && abs(cropBottom - 0.78f) < 0.03f
+                val isBottomPreset = abs(cropTop - 0.45f) < 0.03f && cropBottom >= 0.99f
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(AppColors.Surface)
+                        .border(1.dp, AppColors.Border, RoundedCornerShape(12.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Ausschnitt (Zoom)", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Text("Roten Markierungskreis einblenden")
+                        FilterChip(
+                            selected = isFull,
+                            onClick = { updateCrop(0f, 1f) },
+                            label = { Text("Ganz") }
+                        )
+                        FilterChip(
+                            selected = isTopPreset,
+                            onClick = { updateCrop(0f, 0.55f) },
+                            label = { Text("Oben") }
+                        )
+                        FilterChip(
+                            selected = isMidPreset,
+                            onClick = { updateCrop(0.22f, 0.78f) },
+                            label = { Text("Mitte") }
+                        )
+                        FilterChip(
+                            selected = isBottomPreset,
+                            onClick = { updateCrop(0.45f, 1f) },
+                            label = { Text("Unten") }
+                        )
+                    }
+
+                    Text(
+                        text = "Ausschnitt-Höhe: ${(cropSpan * 100).roundToInt()} %",
+                        fontSize = 13.sp,
+                        color = AppColors.TextSecondary
+                    )
+                    Slider(
+                        value = cropSpan,
+                        onValueChange = { newSpan ->
+                            val center = (cropTop + cropBottom) / 2f
+                            val clampedSpan = newSpan.coerceIn(0.35f, 1.0f)
+                            val newTop = (center - clampedSpan / 2f).coerceIn(0f, 1f - clampedSpan)
+                            updateCrop(newTop, newTop + clampedSpan)
+                        },
+                        valueRange = 0.35f..1.0f
+                    )
+
+                    if (cropSpan < 0.98f) {
+                        val maxTop = (1f - cropSpan).coerceAtLeast(0.01f)
+                        Text(
+                            text = "Position (Oben ↔ Unten)",
+                            fontSize = 13.sp,
+                            color = AppColors.TextSecondary
+                        )
+                        Slider(
+                            value = cropTop.coerceIn(0f, maxTop),
+                            onValueChange = { newTop ->
+                                updateCrop(newTop, newTop + cropSpan)
+                            },
+                            valueRange = 0f..maxTop
+                        )
                     }
                 }
             }
@@ -720,21 +961,38 @@ fun StepEditorScreen(
 // 4. Einstellungen & ZIP-Backup
 // ---------------------------------------------------------------------------
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
+    isSpeaking: Boolean,
     statusMessage: String?,
     onSaveSettings: (AppSettings) -> Unit,
+    onTestSpeech: (Float) -> Unit,
+    onStopSpeech: () -> Unit,
     onExportBackup: (Uri) -> Unit,
     onImportBackup: (Uri) -> Unit,
     onResetStarters: () -> Unit,
     onBack: () -> Unit
 ) {
+    var homeTitle by remember(settings) { mutableStateOf(settings.homeTitle) }
     var helperName by remember(settings) { mutableStateOf(settings.helperName) }
     var helperPhone by remember(settings) { mutableStateOf(settings.helperPhone) }
     var extraLargeText by remember(settings) { mutableStateOf(settings.extraLargeText) }
-    var slowSpeech by remember(settings) { mutableStateOf(settings.slowSpeech) }
+    var singleColumnHome by remember(settings) { mutableStateOf(settings.singleColumnHome) }
+    var keepScreenOn by remember(settings) { mutableStateOf(settings.keepScreenOn) }
+    var showReadButton by remember(settings) { mutableStateOf(settings.showReadButton) }
+    var autoReadSteps by remember(settings) { mutableStateOf(settings.autoReadSteps) }
+    var speechRate by remember(settings) { mutableFloatStateOf(settings.speechRate.coerceIn(0.60f, 1.00f)) }
+    var doubleTapProtection by remember(settings) { mutableStateOf(settings.doubleTapProtection) }
+    var hapticFeedbackEnabled by remember(settings) { mutableStateOf(settings.hapticFeedbackEnabled) }
+    var unlockHoldSeconds by remember(settings) { mutableFloatStateOf(settings.unlockHoldSeconds) }
+    var editPin by remember(settings) { mutableStateOf(settings.editPin) }
     var confirmReset by remember { mutableStateOf(false) }
+
+    DisposableEffect(Unit) {
+        onDispose { onStopSpeech() }
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/zip")
@@ -751,15 +1009,25 @@ fun SettingsScreen(
     fun persist() {
         onSaveSettings(
             AppSettings(
+                homeTitle = homeTitle.trim().ifBlank { "Handy-Helfer" },
                 helperName = helperName.trim(),
                 helperPhone = helperPhone.trim(),
                 extraLargeText = extraLargeText,
-                slowSpeech = slowSpeech
+                singleColumnHome = singleColumnHome,
+                keepScreenOn = keepScreenOn,
+                showReadButton = showReadButton,
+                autoReadSteps = autoReadSteps,
+                speechRate = speechRate.coerceIn(0.60f, 1.00f),
+                doubleTapProtection = doubleTapProtection,
+                hapticFeedbackEnabled = hapticFeedbackEnabled,
+                unlockHoldSeconds = unlockHoldSeconds.coerceIn(1.0f, 4.0f),
+                editPin = editPin.filter { it.isDigit() }.take(4)
             )
         )
     }
 
     BackHandler {
+        onStopSpeech()
         persist()
         onBack()
     }
@@ -781,6 +1049,7 @@ fun SettingsScreen(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = {
+                    onStopSpeech()
                     persist()
                     onBack()
                 }) {
@@ -795,6 +1064,7 @@ fun SettingsScreen(
             }
             Button(
                 onClick = {
+                    onStopSpeech()
                     persist()
                     onBack()
                 },
@@ -810,7 +1080,7 @@ fun SettingsScreen(
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             if (!statusMessage.isNullOrBlank()) {
                 Card(
@@ -827,11 +1097,21 @@ fun SettingsScreen(
                 }
             }
 
-            Text("Hilfe-Anruf-Button", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            // --- Startseite & Hilfe-Anruf ---
+            Text("Startseite & Hilfe-Button", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+
+            OutlinedTextField(
+                value = homeTitle,
+                onValueChange = { homeTitle = it },
+                label = { Text("Titel oben auf der Startseite") },
+                placeholder = { Text("Handy-Helfer") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
             OutlinedTextField(
                 value = helperName,
                 onValueChange = { helperName = it },
-                label = { Text("Name (z. B. Lukas oder Enkel)") },
+                label = { Text("Name auf dem Anruf-Button (z. B. Enkel)") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -846,34 +1126,141 @@ fun SettingsScreen(
 
             HorizontalDivider()
 
-            Text("Darstellung & Vorlesen", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            // --- Darstellung & Bedienung ---
+            Text("Darstellung & Bedienung", fontSize = 17.sp, fontWeight = FontWeight.Bold)
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Extra große Schrift", fontWeight = FontWeight.SemiBold)
-                    Text("Vergrößert Kachel- und Schritt-Texte zusätzlich", fontSize = 13.sp, color = AppColors.TextSecondary)
-                }
-                Switch(checked = extraLargeText, onCheckedChange = { extraLargeText = it })
-            }
+            SettingSwitchRow(
+                title = "1-Spalten-Ansicht (große Zeilen)",
+                subtitle = "Zeigt Themen als breite Zeilen untereinander statt 2 Spalten",
+                checked = singleColumnHome,
+                onCheckedChange = { singleColumnHome = it }
+            )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            SettingSwitchRow(
+                title = "Extra große Schrift",
+                subtitle = "Vergrößert Kachel- und Schritt-Texte zusätzlich",
+                checked = extraLargeText,
+                onCheckedChange = { extraLargeText = it }
+            )
+
+            SettingSwitchRow(
+                title = "Bildschirm in Anleitungen wach halten",
+                subtitle = "Verhindert automatisches Abdunkeln beim Lesen",
+                checked = keepScreenOn,
+                onCheckedChange = { keepScreenOn = it }
+            )
+
+            SettingSwitchRow(
+                title = "Doppeltipp-Schutz",
+                subtitle = "Verhindert versehentliches Überspringen von Schritten",
+                checked = doubleTapProtection,
+                onCheckedChange = { doubleTapProtection = it }
+            )
+
+            SettingSwitchRow(
+                title = "Vibrations-Feedback",
+                subtitle = "Kurzes spürbares Klicken beim Antippen der Hauptbuttons",
+                checked = hapticFeedbackEnabled,
+                onCheckedChange = { hapticFeedbackEnabled = it }
+            )
+
+            HorizontalDivider()
+
+            // --- Sprachausgabe (Vorlesen) ---
+            Text("Vorlesen (Sprachausgabe)", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+
+            SettingSwitchRow(
+                title = "Vorlese-Button anzeigen",
+                subtitle = "Aus = Button „Vorlesen lassen“ komplett ausblenden",
+                checked = showReadButton,
+                onCheckedChange = { showReadButton = it }
+            )
+
+            SettingSwitchRow(
+                title = "Schritte automatisch vorlesen",
+                subtitle = "Liest jeden Schritt beim Öffnen und Weiterblättern sofort vor",
+                checked = autoReadSteps,
+                onCheckedChange = { autoReadSteps = it }
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(AppColors.Surface)
+                    .border(1.dp, AppColors.Border, RoundedCornerShape(12.dp))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Langsam vorlesen", fontWeight = FontWeight.SemiBold)
-                    Text("Deutlicheres Tempo für die Sprachausgabe", fontSize = 13.sp, color = AppColors.TextSecondary)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Sprechtempo: ${(speechRate * 100).roundToInt()} %",
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    FilledTonalButton(
+                        onClick = {
+                            if (isSpeaking) onStopSpeech() else onTestSpeech(speechRate)
+                        },
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isSpeaking) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.VolumeUp,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (isSpeaking) "Stopp" else "Testen")
+                    }
                 }
-                Switch(checked = slowSpeech, onCheckedChange = { slowSpeech = it })
+                Slider(
+                    value = speechRate,
+                    onValueChange = { speechRate = it },
+                    valueRange = 0.60f..1.00f
+                )
             }
 
             HorizontalDivider()
 
+            // --- Schutz fürs "+" ---
+            Text("Bearbeitungsmodus schützen", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Haltedauer für das „+“-Symbol",
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf(1.5f to "1,5 Sek.", 2.5f to "2,5 Sek.", 3.5f to "3,5 Sek.").forEach { (sec, label) ->
+                        FilterChip(
+                            selected = abs(unlockHoldSeconds - sec) < 0.1f,
+                            onClick = { unlockHoldSeconds = sec },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = editPin,
+                onValueChange = { raw -> editPin = raw.filter { it.isDigit() }.take(4) },
+                label = { Text("Optionale 4-stellige PIN (leer = ohne PIN)") },
+                placeholder = { Text("z. B. 1234") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            HorizontalDivider()
+
+            // --- Sicherung ---
             Text("Sicherung (ZIP-Backup)", fontSize = 17.sp, fontWeight = FontWeight.Bold)
             Text(
                 text = "Sichert alle Anleitungen, Screenshots und Einstellungen als eine ZIP-Datei – ideal bei Handywechsel.",
@@ -886,7 +1273,10 @@ fun SettingsScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Button(
-                    onClick = { exportLauncher.launch("HandyHelfer-Backup.zip") },
+                    onClick = {
+                        persist()
+                        exportLauncher.launch("HandyHelfer-Backup.zip")
+                    },
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(12.dp)
                 ) {
@@ -908,7 +1298,7 @@ fun SettingsScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             OutlinedButton(
                 onClick = { confirmReset = true },
@@ -941,5 +1331,25 @@ fun SettingsScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun SettingSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, fontSize = 13.sp, color = AppColors.TextSecondary)
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

@@ -98,7 +98,9 @@ private fun HandyHelferApp() {
                     settings = settings,
                     isSpeaking = isSpeaking,
                     resolveImage = { repository.getImageFile(it) },
-                    onSpeak = { text -> ttsHelper.speak(text, settings.slowSpeech) },
+                    onSpeak = { text, silentErrors ->
+                        ttsHelper.speak(text, settings.speechRate, silentErrors = silentErrors)
+                    },
                     onStopSpeaking = { ttsHelper.stop() },
                     onCallHelper = ::dialHelper,
                     onClose = { screen = Screen.Home }
@@ -138,6 +140,10 @@ private fun HandyHelferApp() {
         is Screen.GuideEditor -> {
             GuideEditorScreen(
                 initialGuide = current.guide,
+                resolveImage = { repository.getImageFile(it) },
+                onImportImage = { uri ->
+                    ImageUtils.importAndCompressImage(context, uri, repository.imagesDir)
+                },
                 onSave = { updated ->
                     val newList = if (current.isNew && guides.none { it.id == updated.id }) {
                         guides + updated
@@ -187,11 +193,16 @@ private fun HandyHelferApp() {
         Screen.Settings -> {
             SettingsScreen(
                 settings = settings,
+                isSpeaking = isSpeaking,
                 statusMessage = backupStatus,
                 onSaveSettings = { updated ->
                     settings = updated
                     repository.saveSettings(updated)
                 },
+                onTestSpeech = { rate ->
+                    ttsHelper.speak("Das ist ein Test für die Vorlesegeschwindigkeit.", rate)
+                },
+                onStopSpeech = { ttsHelper.stop() },
                 onExportBackup = { uri ->
                     val res = repository.exportBackupZip(uri, guides, settings)
                     backupStatus = if (res.isSuccess) {

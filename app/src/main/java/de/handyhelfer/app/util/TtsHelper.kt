@@ -19,6 +19,7 @@ class TtsHelper(
     private var tts: TextToSpeech? = null
     private var isReady = false
     private var initError: String? = null
+    private var pendingSpeech: Pair<String, Float>? = null
 
     private fun notifySpeaking(speaking: Boolean) {
         mainHandler.post { onSpeakingChanged(speaking) }
@@ -43,7 +44,10 @@ class TtsHelper(
                 val langResult = listOf(Locale.GERMANY, Locale.GERMAN, Locale.getDefault())
                     .firstNotNullOfOrNull { locale ->
                         val res = tts?.setLanguage(locale)
-                        if (res != null && res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED) {
+                        if (res != null &&
+                            res != TextToSpeech.LANG_MISSING_DATA &&
+                            res != TextToSpeech.LANG_NOT_SUPPORTED
+                        ) {
                             res
                         } else null
                     }
@@ -64,36 +68,54 @@ class TtsHelper(
                     @Deprecated("Deprecated in Java")
                     override fun onError(utteranceId: String?) {
                         notifySpeaking(false)
-                        showToast("TTS-Wiedergabefehler")
                     }
                 })
+
                 isReady = true
+                pendingSpeech?.let { (text, rate) ->
+                    pendingSpeech = null
+                    speakInternal(text, rate, silentErrors = true)
+                }
             } else {
-                initError = "TTS-Engine nicht erreichbar (Status $status)"
+                initError = "Sprachausgabe nicht verfügbar (Status $status)"
+                pendingSpeech = null
             }
         }
     }
 
-    fun speak(text: String, slow: Boolean) {
+    fun speak(text: String, speechRate: Float, silentErrors: Boolean = false) {
         if (text.isBlank()) return
+        val clampedRate = speechRate.coerceIn(0.60f, 1.00f)
         if (!isReady) {
-            showToast(initError ?: "Sprachausgabe wird noch geladen...")
+            if (initError != null) {
+                if (!silentErrors) showToast(initError!!)
+            } else {
+                pendingSpeech = text to clampedRate
+            }
             return
         }
-        initError?.let { showToast(it) }
-        tts?.setSpeechRate(if (slow) 0.80f else 0.92f)
+        speakInternal(text, clampedRate, silentErrors)
+    }
+
+    private fun speakInternal(text: String, rate: Float, silentErrors: Boolean) {
+        if (!silentErrors) {
+            initError?.let { showToast(it) }
+        }
+        tts?.setSpeechRate(rate)
         val result = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, UUID.randomUUID().toString())
-        if (result == TextToSpeech.ERROR) {
-            showToast("Vorlesen fehlgeschlagen (TTS ERROR)")
+        if (result == TextToSpeech.ERROR && !silentErrors) {
+            showToast("Vorlesen fehlgeschlagen – bitte Sprachausgabe in den Handy-Einstellungen prüfen.")
         }
     }
 
     fun stop() {
+        pendingSpeech = null
         tts?.stop()
         notifySpeaking(false)
     }
 
     fun shutdown() {
+        pendingSpeech = null
         tts?.stop()
         tts?.shutdown()
         tts = null

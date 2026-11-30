@@ -4,21 +4,26 @@ import java.util.UUID
 
 enum class MarkerStyle {
     CIRCLE,
-    CIRCLE_WITH_ARROW
+    CIRCLE_WITH_ARROW,
+    SWIPE_ARROW
 }
 
 data class HighlightMarker(
     val x: Float,
     val y: Float,
     val radius: Float = 0.09f,
-    val style: MarkerStyle = MarkerStyle.CIRCLE
+    val style: MarkerStyle = MarkerStyle.CIRCLE,
+    val endX: Float = 0.5f,
+    val endY: Float = 0.3f
 )
 
 data class GuideStep(
     val id: String = UUID.randomUUID().toString(),
     val text: String,
     val imageFileName: String? = null,
-    val marker: HighlightMarker? = null
+    val marker: HighlightMarker? = null,
+    val cropTop: Float = 0f,
+    val cropBottom: Float = 1f
 )
 
 data class Guide(
@@ -30,8 +35,17 @@ data class Guide(
 )
 
 data class AppSettings(
+    val homeTitle: String = "Handy-Helfer",
     val helperName: String = "",
     val helperPhone: String = "",
     val extraLargeText: Boolean = false,
-    val slowSpeech: Boolean = true
+    val singleColumnHome: Boolean = false,
+    val keepScreenOn: Boolean = true,
+    val showReadButton: Boolean = true,
+    val autoReadSteps: Boolean = false,
+    val speechRate: Float = 0.80f,
+    val doubleTapProtection: Boolean = true,
+    val hapticFeedbackEnabled: Boolean = true,
+    val unlockHoldSeconds: Float = 1.5f,
+    val editPin: String = ""
 )
