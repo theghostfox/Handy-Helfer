@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -45,13 +47,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.sp
 import de.handyhelfer.app.model.AppSettings
 import de.handyhelfer.app.model.Guide
@@ -151,7 +158,8 @@ fun HomeScreen(
                     textAlign = TextAlign.Center
                 )
             }
-        } else if (settings.singleColumnHome) {
+        } else if (settings.singleColumnHome || LocalDensity.current.fontScale >= 1.3f) {
+            // Bei großer Systemschrift passen lange Titel nur in die breiten Zeilen
             LazyColumn(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -195,7 +203,7 @@ fun HomeScreen(
                 onClick = ::handleCallHelper,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(68.dp),
+                    .heightIn(min = 68.dp),
                 shape = RoundedCornerShape(18.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AppColors.CallGreen,
@@ -273,6 +281,41 @@ fun HomeScreen(
     }
 }
 
+/**
+ * Kachel-Titel. Passt ein langes Wort wie „Sprachnachricht“ nicht in die Breite, wird nur dieser Titel
+ * etwas kleiner, statt mitten im Wort umzubrechen.
+ */
+@Composable
+private fun TileTitle(
+    title: String,
+    fontSize: TextUnit,
+    lineHeight: TextUnit,
+    textAlign: TextAlign,
+    modifier: Modifier = Modifier
+) {
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(modifier = modifier) {
+        // Schrittweise messen statt rechnen: Android vergrößert große Schrift nicht gleichmäßig
+        val words = title.split(' ')
+        val shrink = (100 downTo 60 step 5).map { it / 100f }.firstOrNull { factor ->
+            val style = TextStyle(fontSize = fontSize * factor, fontWeight = FontWeight.Bold, letterSpacing = 0.sp)
+            words.all { measurer.measure(it, style, softWrap = false, maxLines = 1).size.width <= constraints.maxWidth }
+        } ?: 0.6f
+        Text(
+            text = title,
+            fontSize = fontSize * shrink,
+            lineHeight = lineHeight,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.sp,
+            color = AppColors.TextPrimary,
+            textAlign = textAlign,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
 @Composable
 private fun GuideGridTile(
     guide: Guide,
@@ -282,11 +325,15 @@ private fun GuideGridTile(
     val palette = paletteForKey(guide.colorKey)
     val icon = iconForKey(guide.iconKey)
 
+    // Symbol, Abstände und zwei Textzeilen: wächst mit der Schriftgröße, bleibt aber in jeder Reihe gleich hoch
+    val twoLines = with(LocalDensity.current) { (23 * textScale).sp.toDp() * 2 }
+    val tileHeight = max(152.dp, 102.dp + twoLines)
+
     Card(
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .height(152.dp),
+            .height(tileHeight),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = AppColors.Surface),
         border = BorderStroke(2.dp, palette.accent.copy(alpha = 0.35f)),
@@ -295,7 +342,7 @@ private fun GuideGridTile(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(14.dp),
+                .padding(horizontal = 8.dp, vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
@@ -314,15 +361,11 @@ private fun GuideGridTile(
                 )
             }
             Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = guide.title,
+            TileTitle(
+                title = guide.title,
                 fontSize = (19 * textScale).sp,
                 lineHeight = (23 * textScale).sp,
-                fontWeight = FontWeight.Bold,
-                color = AppColors.TextPrimary,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                textAlign = TextAlign.Center
             )
         }
     }
@@ -341,7 +384,7 @@ private fun GuideRowTile(
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .height(92.dp),
+            .heightIn(min = 92.dp),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = AppColors.Surface),
         border = BorderStroke(2.dp, palette.accent.copy(alpha = 0.35f)),
@@ -349,7 +392,8 @@ private fun GuideRowTile(
     ) {
         Row(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .heightIn(min = 92.dp)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -368,14 +412,11 @@ private fun GuideRowTile(
                 )
             }
             Spacer(modifier = Modifier.width(16.dp))
-            Text(
-                text = guide.title,
+            TileTitle(
+                title = guide.title,
                 fontSize = (21 * textScale).sp,
                 lineHeight = (26 * textScale).sp,
-                fontWeight = FontWeight.Bold,
-                color = AppColors.TextPrimary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Start,
                 modifier = Modifier.weight(1f)
             )
             Icon(

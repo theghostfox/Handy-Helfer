@@ -23,8 +23,14 @@ data class GuideStep(
     val imageFileName: String? = null,
     val marker: HighlightMarker? = null,
     val cropTop: Float = 0f,
-    val cropBottom: Float = 1f
-)
+    val cropBottom: Float = 1f,
+    /** Optional: App, die in diesem Schritt per Knopf geöffnet werden kann (z. B. "com.whatsapp"). */
+    val appPackage: String? = null,
+    val appLabel: String? = null
+) {
+    /** Ein Schritt ohne Text und ohne Bild hat für den Leser keinen Inhalt. */
+    val hasContent: Boolean get() = text.isNotBlank() || imageFileName != null
+}
 
 data class Guide(
     val id: String = UUID.randomUUID().toString(),

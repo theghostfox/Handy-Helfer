@@ -1,1 +1,2 @@
-# Keine R8-Minifizierung aktiv (app/build.gradle.kts: isMinifyEnabled = false)
+# Zeilennummern behalten, damit Absturzberichte lesbar bleiben
+-keepattributes SourceFile,LineNumberTable

@@ -14,7 +14,9 @@ import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.MaterialTheme
@@ -76,6 +78,8 @@ val IconOptions = listOf(
     IconOption("email", "E-Mail", Icons.Rounded.Email),
     IconOption("web", "Internet", Icons.Rounded.Public),
     IconOption("light", "Lampe", Icons.Rounded.FlashlightOn),
+    IconOption("shield", "Schutz", Icons.Rounded.Security),
+    IconOption("text", "Schrift", Icons.Rounded.TextFields),
     IconOption("settings", "Einst.", Icons.Rounded.Settings),
     IconOption("help", "Hilfe", Icons.AutoMirrored.Rounded.Help)
 )

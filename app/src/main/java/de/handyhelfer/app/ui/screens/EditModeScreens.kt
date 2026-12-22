@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -32,6 +33,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
@@ -41,9 +43,11 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.AlertDialog
@@ -82,12 +86,15 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import de.handyhelfer.app.data.LoadNotice
 import de.handyhelfer.app.model.AppSettings
 import de.handyhelfer.app.model.Guide
 import de.handyhelfer.app.model.GuideStep
 import de.handyhelfer.app.model.HighlightMarker
 import de.handyhelfer.app.model.MarkerStyle
 import de.handyhelfer.app.ui.components.AnnotatedScreenshot
+import de.handyhelfer.app.ui.components.AppPickerDialog
+import de.handyhelfer.app.ui.components.UnsavedChangesDialog
 import de.handyhelfer.app.ui.components.rememberThumbnailBitmap
 import de.handyhelfer.app.ui.theme.AppColors
 import de.handyhelfer.app.ui.theme.IconOptions
@@ -108,7 +115,12 @@ import kotlin.math.roundToInt
 @Composable
 fun EditDashboardScreen(
     guides: List<Guide>,
+    loadNotice: LoadNotice?,
+    templates: List<Guide>,
+    onDismissNotice: () -> Unit,
     onAddGuide: () -> Unit,
+    onAddTemplate: (Guide) -> Unit,
+    onShareGuide: (Guide) -> Unit,
     onEditGuide: (Guide) -> Unit,
     onMoveGuide: (Int, Int) -> Unit,
     onDeleteGuide: (Guide) -> Unit,
@@ -116,6 +128,7 @@ fun EditDashboardScreen(
     onExitEditMode: () -> Unit
 ) {
     var guideToDelete by remember { mutableStateOf<Guide?>(null) }
+    var showTemplates by remember { mutableStateOf(false) }
 
     BackHandler { onExitEditMode() }
 
@@ -195,6 +208,43 @@ fun EditDashboardScreen(
                 }
             }
 
+            OutlinedButton(
+                onClick = { showTemplates = true },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Icon(Icons.Rounded.LibraryAdd, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Fertige Vorlage hinzufügen")
+            }
+
+            if (loadNotice != null) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFBEB)),
+                    border = BorderStroke(1.dp, Color(0xFFB45309))
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(
+                            text = when (loadNotice) {
+                                LoadNotice.RESTORED_FROM_BACKUP_COPY ->
+                                    "Die gespeicherten Anleitungen waren beschädigt. Der letzte gute Stand wurde wiederhergestellt. Bitte prüfe, ob die letzte Änderung fehlt."
+                                LoadNotice.RESET_TO_STARTERS ->
+                                    "Die gespeicherten Anleitungen waren beschädigt und ließen sich nicht wiederherstellen. Es werden die Startbeispiele gezeigt. Falls du ein ZIP-Backup hast, kannst du es unter „Optionen“ importieren."
+                            },
+                            fontSize = 14.sp,
+                            color = AppColors.TextPrimary
+                        )
+                        TextButton(onClick = onDismissNotice, modifier = Modifier.align(Alignment.End)) {
+                            Text("Verstanden")
+                        }
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(4.dp))
 
             guides.forEachIndexed { index, guide ->
@@ -208,7 +258,8 @@ fun EditDashboardScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(12.dp),
+                            .clickable { onEditGuide(guide) }
+                            .padding(start = 12.dp, end = 12.dp, top = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
@@ -226,25 +277,30 @@ fun EditDashboardScreen(
                             )
                         }
                         Spacer(modifier = Modifier.width(12.dp))
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable { onEditGuide(guide) }
-                        ) {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = guide.title,
                                 fontSize = 17.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = AppColors.TextPrimary,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            val withoutText = guide.steps.count { it.text.isBlank() }
                             Text(
-                                text = "${guide.steps.size} Schritt${if (guide.steps.size == 1) "" else "e"}",
+                                text = "${guide.steps.size} Schritt${if (guide.steps.size == 1) "" else "e"}" +
+                                    if (withoutText > 0) " • $withoutText ohne Text" else "",
                                 fontSize = 13.sp,
-                                color = AppColors.TextSecondary
+                                color = if (withoutText > 0) Color(0xFFB45309) else AppColors.TextSecondary
                             )
                         }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.End
+                    ) {
                         IconButton(
                             onClick = { onMoveGuide(index, index - 1) },
                             enabled = index > 0
@@ -257,6 +313,9 @@ fun EditDashboardScreen(
                         ) {
                             Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Nach unten")
                         }
+                        IconButton(onClick = { onShareGuide(guide) }) {
+                            Icon(Icons.Rounded.Share, contentDescription = "Teilen", tint = AppColors.CallGreen)
+                        }
                         IconButton(onClick = { onEditGuide(guide) }) {
                             Icon(Icons.Rounded.Edit, contentDescription = "Bearbeiten", tint = AppColors.PrimaryBlue)
                         }
@@ -267,6 +326,42 @@ fun EditDashboardScreen(
                 }
             }
         }
+    }
+
+    if (showTemplates) {
+        AlertDialog(
+            onDismissRequest = { showTemplates = false },
+            title = { Text("Vorlage hinzufügen") },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    templates.forEach { template ->
+                        val palette = paletteForKey(template.colorKey)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    showTemplates = false
+                                    onAddTemplate(template)
+                                }
+                                .padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = iconForKey(template.iconKey),
+                                contentDescription = null,
+                                tint = palette.accent,
+                                modifier = Modifier.size(26.dp)
+                            )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Text(template.title, fontSize = 17.sp, color = AppColors.TextPrimary)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showTemplates = false }) { Text("Abbrechen") }
+            }
+        )
     }
 
     guideToDelete?.let { target ->
@@ -299,6 +394,7 @@ fun EditDashboardScreen(
 @Composable
 fun GuideEditorScreen(
     initialGuide: Guide,
+    savedGuide: Guide,
     resolveImage: (String?) -> File?,
     onImportImage: (Uri) -> String?,
     onSave: (Guide) -> Unit,
@@ -346,7 +442,22 @@ fun GuideEditorScreen(
         steps = steps
     )
 
-    BackHandler { onSave(currentGuide()) }
+    // Pfeil oben links und Zurück-Geste verhalten sich gleich: Bei Änderungen wird immer nachgefragt
+    var confirmLeave by remember { mutableStateOf(false) }
+    fun requestLeave() {
+        val unchanged = currentGuide().copy(title = title.trim()) == savedGuide.copy(title = savedGuide.title.trim())
+        if (unchanged && !isImportingImages) onCancel() else confirmLeave = true
+    }
+
+    BackHandler { requestLeave() }
+    if (confirmLeave) {
+        UnsavedChangesDialog(
+            saveEnabled = !isImportingImages,
+            onSave = { onSave(currentGuide()) },
+            onDiscard = onCancel,
+            onDismiss = { confirmLeave = false }
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -363,8 +474,8 @@ fun GuideEditorScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onCancel) {
+            Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { requestLeave() }) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Zurück", tint = Color.White)
                 }
                 Text(
@@ -476,10 +587,8 @@ fun GuideEditorScreen(
                 ) {
                     FilledTonalButton(
                         onClick = {
-                            val updatedSteps = steps + GuideStep(text = "")
-                            steps = updatedSteps
-                            val updatedGuide = currentGuide().copy(steps = updatedSteps)
-                            onEditStep(updatedGuide, updatedSteps.lastIndex)
+                            // Index hinter dem letzten Schritt = neuer Schritt
+                            onEditStep(currentGuide(), steps.size)
                         },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp)
@@ -559,6 +668,7 @@ fun GuideEditorScreen(
                             val badge = buildString {
                                 append("Schritt ${idx + 1}")
                                 if (step.imageFileName != null) append(" • Bild")
+                                if (step.appPackage != null) append(" • App")
                                 if (step.marker != null) {
                                     append(
                                         when (step.marker.style) {
@@ -576,9 +686,9 @@ fun GuideEditorScreen(
                                 color = AppColors.PrimaryBlue
                             )
                             Text(
-                                text = step.text.ifBlank { "(Noch kein Text – zum Bearbeiten tippen)" },
+                                text = step.text.ifBlank { "Text fehlt noch – zum Bearbeiten tippen" },
                                 fontSize = 15.sp,
-                                color = AppColors.TextPrimary,
+                                color = if (step.text.isBlank()) Color(0xFFB45309) else AppColors.TextPrimary,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -642,6 +752,12 @@ fun StepEditorScreen(
     var imageFileName by remember(initialStep.id) { mutableStateOf(initialStep.imageFileName) }
     var marker by remember(initialStep.id) { mutableStateOf(initialStep.marker) }
     var cropTop by remember(initialStep.id) { mutableFloatStateOf(initialStep.cropTop.coerceIn(0f, 0.70f)) }
+    var appPackage by remember(initialStep.id) { mutableStateOf(initialStep.appPackage) }
+    var appLabel by remember(initialStep.id) { mutableStateOf(initialStep.appLabel) }
+    var showAppPicker by remember { mutableStateOf(false) }
+    var isImportingImage by remember { mutableStateOf(false) }
+    var importFailed by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     var cropBottom by remember(initialStep.id) {
         mutableFloatStateOf(initialStep.cropBottom.coerceIn((initialStep.cropTop + 0.30f).coerceAtMost(1f), 1f))
     }
@@ -696,13 +812,18 @@ fun StepEditorScreen(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            val saved = onImportImage(uri)
-            if (saved != null) {
-                imageFileName = saved
-                cropTop = 0f
-                cropBottom = 1f
-                if (marker == null) {
-                    marker = HighlightMarker(x = 0.5f, y = 0.5f, radius = 0.09f)
+            scope.launch {
+                isImportingImage = true
+                val saved = withContext(Dispatchers.IO) { onImportImage(uri) }
+                isImportingImage = false
+                importFailed = saved == null
+                if (saved != null) {
+                    imageFileName = saved
+                    cropTop = 0f
+                    cropBottom = 1f
+                    if (marker == null) {
+                        marker = HighlightMarker(x = 0.5f, y = 0.5f, radius = 0.09f)
+                    }
                 }
             }
         }
@@ -713,10 +834,35 @@ fun StepEditorScreen(
         imageFileName = imageFileName,
         marker = if (imageFileName != null) marker else null,
         cropTop = if (imageFileName != null) cropTop else 0f,
-        cropBottom = if (imageFileName != null) cropBottom else 1f
+        cropBottom = if (imageFileName != null) cropBottom else 1f,
+        appPackage = appPackage,
+        appLabel = appLabel
     )
 
-    BackHandler { onSave(buildStep()) }
+    var confirmLeave by remember { mutableStateOf(false) }
+    fun requestLeave() {
+        if (buildStep() == initialStep && !isImportingImage) onCancel() else confirmLeave = true
+    }
+
+    BackHandler { requestLeave() }
+    if (confirmLeave) {
+        UnsavedChangesDialog(
+            saveEnabled = !isImportingImage,
+            onSave = { onSave(buildStep()) },
+            onDiscard = onCancel,
+            onDismiss = { confirmLeave = false }
+        )
+    }
+    if (showAppPicker) {
+        AppPickerDialog(
+            onPick = { app ->
+                appPackage = app.packageName
+                appLabel = app.label
+                showAppPicker = false
+            },
+            onDismiss = { showAppPicker = false }
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -733,8 +879,8 @@ fun StepEditorScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onCancel) {
+            Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { requestLeave() }) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Zurück", tint = Color.White)
                 }
                 Text(
@@ -780,12 +926,19 @@ fun StepEditorScreen(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
                     },
+                    enabled = !isImportingImage,
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Icon(Icons.Rounded.PhotoLibrary, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(if (imageFileName == null) "Screenshot wählen" else "Bild ändern")
+                    Text(
+                        when {
+                            isImportingImage -> "Lädt..."
+                            imageFileName == null -> "Screenshot wählen"
+                            else -> "Bild ändern"
+                        }
+                    )
                 }
 
                 if (imageFileName != null) {
@@ -799,6 +952,37 @@ fun StepEditorScreen(
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Icon(Icons.Rounded.Delete, contentDescription = "Bild entfernen", tint = AppColors.MarkerRed)
+                    }
+                }
+            }
+
+            if (importFailed) {
+                Text("Das Bild konnte nicht geladen werden.", color = AppColors.MarkerRed, fontSize = 14.sp)
+            }
+
+            // Optionaler Knopf, der direkt die passende App öffnet
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { showAppPicker = true },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(if (appPackage == null) "Knopf „App öffnen“ hinzufügen" else "Knopf: „${appLabel ?: appPackage} öffnen“")
+                }
+                if (appPackage != null) {
+                    OutlinedButton(
+                        onClick = {
+                            appPackage = null
+                            appLabel = null
+                        },
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.Delete, contentDescription = "App-Knopf entfernen", tint = AppColors.MarkerRed)
                     }
                 }
             }
@@ -967,6 +1151,8 @@ fun SettingsScreen(
     settings: AppSettings,
     isSpeaking: Boolean,
     statusMessage: String?,
+    statusIsError: Boolean,
+    isBusy: Boolean,
     onSaveSettings: (AppSettings) -> Unit,
     onTestSpeech: (Float) -> Unit,
     onStopSpeech: () -> Unit,
@@ -1047,7 +1233,7 @@ fun SettingsScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = {
                     onStopSpeech()
                     persist()
@@ -1084,13 +1270,15 @@ fun SettingsScreen(
         ) {
             if (!statusMessage.isNullOrBlank()) {
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFFECFDF3)),
-                    border = BorderStroke(1.dp, AppColors.CallGreen),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (statusIsError) Color(0xFFFEF2F2) else Color(0xFFECFDF3)
+                    ),
+                    border = BorderStroke(1.dp, if (statusIsError) AppColors.MarkerRed else AppColors.CallGreen),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
                         text = statusMessage,
-                        color = AppColors.CallGreen,
+                        color = if (statusIsError) AppColors.MarkerRed else AppColors.CallGreen,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(12.dp)
                     )
@@ -1263,7 +1451,7 @@ fun SettingsScreen(
             // --- Sicherung ---
             Text("Sicherung (ZIP-Backup)", fontSize = 17.sp, fontWeight = FontWeight.Bold)
             Text(
-                text = "Sichert alle Anleitungen, Screenshots und Einstellungen als eine ZIP-Datei – ideal bei Handywechsel.",
+                text = "Sichert alle Anleitungen, Screenshots und Einstellungen als eine ZIP-Datei – ideal bei Handywechsel. Beim Importieren wirst du gefragt, ob alles ersetzt oder nur ergänzt werden soll.",
                 fontSize = 13.sp,
                 color = AppColors.TextSecondary
             )
@@ -1277,6 +1465,7 @@ fun SettingsScreen(
                         persist()
                         exportLauncher.launch("HandyHelfer-Backup.zip")
                     },
+                    enabled = !isBusy,
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(12.dp)
                 ) {
@@ -1289,6 +1478,7 @@ fun SettingsScreen(
                     onClick = {
                         importLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
                     },
+                    enabled = !isBusy,
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(12.dp)
                 ) {

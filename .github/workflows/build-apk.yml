@@ -36,7 +36,7 @@ jobs:
         id: version
         run: |
           BASE_VERSION=$(grep -Eo 'versionName[[:space:]]*=[[:space:]]*"[0-9]+\.[0-9]+' app/build.gradle.kts | grep -Eo '[0-9]+\.[0-9]+' | head -n 1 || true)
-          BASE_VERSION="${BASE_VERSION:-1.1}"
+          BASE_VERSION="${BASE_VERSION:-1.2}"
           TAG="v${BASE_VERSION}.${{ github.run_number }}"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "Erkannte Release-Version: ${TAG}"
@@ -55,6 +55,9 @@ jobs:
             echo "signed=false" >> "$GITHUB_OUTPUT"
             echo "Keine Keystore-Secrets gefunden -> baue installierbare Debug-APK."
           fi
+
+      - name: Tests ausführen
+        run: gradle testDebugUnitTest --no-daemon
 
       - name: Signierte Release-APK bauen
         if: steps.signing.outputs.signed == 'true'
